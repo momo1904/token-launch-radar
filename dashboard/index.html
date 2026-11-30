@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — Tokenless Protocol Watchlist</title>
+<style>
+  :root{
+    --bg:#0a0e17; --bg2:#0d1322; --panel:#101827; --panel2:#141e33;
+    --border:#1e2a44; --border2:#2a3a5c;
+    --text:#e6edf7; --muted:#93a4c3; --faint:#64769c;
+    --amber:#f5b544; --teal:#2dd4bf; --green:#4ade80; --red:#f87171; --violet:#a78bfa;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45}
+  a{color:var(--teal);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1440px;margin:0 auto;padding:0 24px 48px}
+
+  /* ---------- header ---------- */
+  header.top{display:flex;align-items:center;gap:16px;padding:22px 0 14px;border-bottom:1px solid var(--border)}
+  .mark{width:44px;height:44px;flex:0 0 44px;border-radius:10px;background:linear-gradient(135deg,#13203c,#0d2b33);border:1px solid var(--border2);display:flex;align-items:center;justify-content:center}
+  .mark svg{display:block}
+  h1{font-size:22px;margin:0;letter-spacing:.4px;font-weight:700}
+  h1 .accent{color:var(--amber)}
+  .subtitle{color:var(--muted);font-size:13px;margin-top:2px}
+  .topmeta{margin-left:auto;text-align:right;color:var(--muted);font-size:12px;line-height:1.6}
+  .topmeta b{color:var(--text);font-family:var(--mono);font-weight:600}
+  .live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-right:6px;box-shadow:0 0 8px var(--teal)}
+
+  /* ---------- KPI cards ---------- */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}
+  .kpi{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+  .kpi .label{color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:1.2px;font-weight:600}
+  .kpi .value{font-family:var(--mono);font-size:26px;font-weight:700;margin-top:6px}
+  .kpi .sub{color:var(--muted);font-size:12px;margin-top:4px}
+  .kpi.amber .value{color:var(--amber)} .kpi.teal .value{color:var(--teal)} .kpi.violet .value{color:var(--violet)}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+  .controls .field{display:flex;flex-direction:column;gap:4px}
+  .controls label{font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--faint);font-weight:600}
+  .controls input,.controls select{background:var(--bg2);border:1px solid var(--border2);color:var(--text);border-radius:8px;padding:8px 10px;font-size:13px;font-family:var(--sans);min-width:150px}
+  .controls input[type=search]{min-width:240px}
+  .controls input:focus,.controls select:focus{outline:1px solid var(--amber);border-color:var(--amber)}
+  .btn{background:var(--panel2);border:1px solid var(--border2);color:var(--text);border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;font-family:var(--sans)}
+  .btn:hover{border-color:var(--amber);color:var(--amber)}
+  .result-count{margin-left:auto;color:var(--muted);font-size:12.5px;font-family:var(--mono)}
+  .result-count b{color:var(--amber)}
+
+  /* ---------- table ---------- */
+  .table-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  table{width:100%;border-collapse:collapse}
+  thead th{position:sticky;top:0;background:#0f1830;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.8px;text-align:left;padding:11px 12px;border-bottom:1px solid var(--border2);cursor:pointer;user-select:none;white-space:nowrap}
+  thead th:hover{color:var(--amber)}
+  thead th .arrow{color:var(--amber);font-size:10px}
+  tbody td{padding:10px 12px;border-bottom:1px solid #16213a;vertical-align:middle}
+  tbody tr{cursor:pointer;transition:background .12s}
+  tbody tr:hover{background:#152238}
+  tbody tr.selected{background:#182a47}
+  .rank{font-family:var(--mono);color:var(--faint);font-weight:600}
+  .rank.top{color:var(--amber)}
+  .proto{display:flex;align-items:center;gap:10px;min-width:190px}
+  .avatar{width:32px;height:32px;flex:0 0 32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#0a0e17}
+  .proto .pname{font-weight:600;font-size:13.5px}
+  .proto .pslug{color:var(--faint);font-size:11.5px;font-family:var(--mono)}
+  .badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;border:1px solid var(--border2);background:var(--bg2);color:var(--muted);white-space:nowrap}
+  .chains-cell{color:var(--muted);font-size:12.5px;white-space:nowrap}
+  .chains-cell b{color:var(--text);font-family:var(--mono)}
+  .num{font-family:var(--mono);font-size:13px;text-align:right;white-space:nowrap}
+  th.num{text-align:right}
+  .chg-pos{color:var(--green)} .chg-neg{color:var(--red)} .chg-flat{color:var(--faint)}
+  .score-cell{min-width:120px}
+  .score-num{font-family:var(--mono);font-weight:700;font-size:14px}
+  .score-bar{height:5px;border-radius:3px;background:#1b2742;margin-top:4px;overflow:hidden}
+  .score-bar i{display:block;height:100%;border-radius:3px}
+  .tier-hi{color:var(--teal)} .tier-hi-bg{background:var(--teal)}
+  .tier-mid{color:var(--amber)} .tier-mid-bg{background:var(--amber)}
+  .tier-lo{color:var(--muted)} .tier-lo-bg{background:#54678c}
+
+  /* ---------- pagination ---------- */
+  .pager{display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:1px solid var(--border)}
+  .pager .info{color:var(--muted);font-size:12.5px;font-family:var(--mono)}
+  .pager .spacer{flex:1}
+
+  /* ---------- detail drawer ---------- */
+  .overlay{position:fixed;inset:0;background:rgba(4,8,16,.66);opacity:0;pointer-events:none;transition:opacity .18s;z-index:40}
+  .overlay.open{opacity:1;pointer-events:auto}
+  .drawer{position:fixed;top:0;right:0;height:100%;width:min(560px,94vw);background:var(--bg2);border-left:1px solid var(--border2);z-index:50;transform:translateX(105%);transition:transform .22s ease;overflow-y:auto;padding:22px 24px 40px}
+  .drawer.open{transform:translateX(0)}
+  .drawer .close{position:absolute;top:14px;right:16px;background:none;border:1px solid var(--border2);color:var(--muted);width:32px;height:32px;border-radius:8px;cursor:pointer;font-size:15px}
+  .drawer .close:hover{color:var(--amber);border-color:var(--amber)}
+  .d-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:6px}
+  .d-avatar{width:52px;height:52px;flex:0 0 52px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;color:#0a0e17}
+  .d-title{font-size:21px;font-weight:700;margin:0}
+  .d-sub{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .d-desc{color:#c3d0e8;font-size:13.5px;margin:14px 0 18px}
+  .d-sec{margin:20px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--faint);font-weight:700;border-bottom:1px solid var(--border);padding-bottom:6px}
+  .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+  .stat .l{color:var(--faint);font-size:10.5px;text-transform:uppercase;letter-spacing:.8px}
+  .stat .v{font-family:var(--mono);font-size:15px;font-weight:700;margin-top:3px}
+  .val-box{background:linear-gradient(180deg,#17263f,#101827);border:1px solid var(--border2);border-radius:12px;padding:16px}
+  .val-big{font-family:var(--mono);font-size:28px;font-weight:800;color:var(--amber)}
+  .val-assump{color:var(--muted);font-size:12.5px;margin-top:8px;line-height:1.55}
+  .comp-row{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:12.5px}
+  .comp-row .cl{width:130px;color:var(--muted)}
+  .comp-row .bar{flex:1;height:7px;background:#1b2742;border-radius:4px;overflow:hidden}
+  .comp-row .bar i{display:block;height:100%;background:var(--teal)}
+  .comp-row .cv{width:44px;text-align:right;font-family:var(--mono);color:var(--text)}
+  ol.farm{margin:8px 0 0;padding-left:22px}
+  ol.farm li{margin:8px 0;color:#d5def0;font-size:13.5px;line-height:1.55}
+  ol.farm li::marker{color:var(--amber);font-weight:700}
+  ul.risks{margin:8px 0 0;padding-left:18px}
+  ul.risks li{margin:6px 0;color:var(--muted);font-size:12.5px;line-height:1.5}
+  .chain-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .chain-chips .badge{color:#bcd0f5}
+  .d-links{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+  .d-links a{border:1px solid var(--border2);padding:7px 12px;border-radius:8px;font-size:12.5px;background:var(--panel)}
+  .d-links a:hover{border-color:var(--teal);text-decoration:none}
+
+  footer{margin-top:26px;color:var(--faint);font-size:12px;line-height:1.7;border-top:1px solid var(--border);padding-top:16px}
+  footer b{color:var(--muted)}
+  .empty{padding:48px;text-align:center;color:var(--muted)}
+
+  @media (max-width:900px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .topmeta{display:none}
+    .hide-m{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="mark" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="10" stroke="#2dd4bf" stroke-width="1.4" opacity=".55"/>
+        <circle cx="12" cy="12" r="6.5" stroke="#2dd4bf" stroke-width="1.4" opacity=".8"/>
+        <circle cx="12" cy="12" r="2" fill="#f5b544"/>
+        <path d="M12 12 L19 5" stroke="#f5b544" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="16.5" cy="8.5" r="1.6" fill="#f5b544"/>
+      </svg>
+    </div>
+    <div>
+      <h1>TOKEN LAUNCH <span class="accent">RADAR</span></h1>
+      <div class="subtitle">Tokenless DeFi protocols ranked by implied token-launch value — with a farm plan for each</div>
+    </div>
+    <div class="topmeta">
+      <div><span class="live-dot"></span>Snapshot <b id="snap-date">—</b></div>
+      <div>Source <b>DefiLlama /protocols</b></div>
+      <div>Watchlist <b id="snap-size">—</b> protocols</div>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="kpi amber"><div class="label">Watchlist protocols</div><div class="value" id="k-count">—</div><div class="sub">tokenless &amp; non-derivative</div></div>
+    <div class="kpi teal"><div class="label">Aggregate TVL</div><div class="value" id="k-tvl">—</div><div class="sub">across the full watchlist</div></div>
+    <div class="kpi violet"><div class="label">Aggregate implied FDV</div><div class="value" id="k-fdv">—</div><div class="sub">model estimate, stated assumptions</div></div>
+    <div class="kpi"><div class="label">Categories covered</div><div class="value" id="k-cats">—</div><div class="sub" id="k-chains">— chains</div></div>
+  </section>
+
+  <section class="controls" aria-label="Filters">
+    <div class="field"><label for="f-search">Search</label><input id="f-search" type="search" placeholder="Protocol name or slug…"></div>
+    <div class="field"><label for="f-cat">Category</label><select id="f-cat"><option value="">All categories</option></select></div>
+    <div class="field"><label for="f-chain">Chain</label><select id="f-chain"><option value="">All chains</option></select></div>
+    <div class="field"><label for="f-tvl">Min TVL</label>
+      <select id="f-tvl">
+        <option value="0">Any</option>
+        <option value="100000">$100K+</option>
+        <option value="1000000">$1M+</option>
+        <option value="10000000">$10M+</option>
+        <option value="100000000">$100M+</option>
+        <option value="1000000000">$1B+</option>
+      </select>
+    </div>
+    <div class="field"><label for="f-score">Min score</label>
+      <select id="f-score">
+        <option value="0">Any</option>
+        <option value="50">50+</option>
+        <option value="70">70+</option>
+        <option value="80">80+</option>
+        <option value="90">90+</option>
+      </select>
+    </div>
+    <div class="field"><label>&nbsp;</label><button class="btn" id="f-reset" type="button">Reset</button></div>
+    <div class="result-count" id="result-count"></div>
+  </section>
+
+  <section class="table-card">
+    <table id="board" aria-label="Ranked tokenless protocol board">
+      <thead><tr>
+        <th data-sort="rank">#</th>
+        <th data-sort="name">Protocol</th>
+        <th data-sort="category">Category</th>
+        <th data-sort="chainCount" class="hide-m">Chains</th>
+        <th data-sort="tvl" class="num">TVL</th>
+        <th data-sort="change1d" class="num hide-m">24h</th>
+        <th data-sort="change7d" class="num hide-m">7d</th>
+        <th data-sort="impliedFdvUsd" class="num">Implied FDV</th>
+        <th data-sort="score">Score</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div class="empty" id="empty" style="display:none">No protocols match the current filters.</div>
+    <div class="pager">
+      <button class="btn" id="pg-prev" type="button">← Prev</button>
+      <span class="info" id="pg-info"></span>
+      <span class="spacer"></span>
+      <button class="btn" id="pg-next" type="button">Next →</button>
+    </div>
+  </section>
+
+  <footer>
+    <b>Methodology.</b> Tokenless = DefiLlama records no CoinGecko id and no symbol (and no market cap).
+    Wrapped/staked derivatives are excluded by category (Liquid Staking, bridges, wrapped-BTC wrappers, …) and name heuristics.
+    Implied FDV = TVL × category FDV/TVL multiple (stated per protocol) × momentum factor from 7d TVL change.
+    Score (0–100) blends implied value (40%), size (25%), momentum (15%), chain reach (10%) and maturity (10%).
+    Full rules and multiples are in <b>main.ts</b> / <b>README.md</b>.<br>
+    <b>Disclaimer.</b> Research tooling, not financial advice. Implied values are model estimates; no token launch or airdrop is guaranteed.
+    Farming any protocol carries smart-contract and market risk.
+  </footer>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-label="Protocol detail">
+  <button class="close" id="d-close" type="button" aria-label="Close">✕</button>
+  <div id="d-content"></div>
+</aside>
+
+<script src="data.js"></script>
+<script>
+(function(){
+  "use strict";
+  var DATA = window.BOARD || { meta:{}, protocols:[] };
+  var ROWS = DATA.protocols || [];
+  var META = DATA.meta || {};
+  var PAGE_SIZE = 50;
+
+  var state = { q:"", cat:"", chain:"", minTvl:0, minScore:0, sortKey:"rank", sortDir:1, page:1, selected:null };
+
+  /* ---------- helpers ---------- */
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function fmtUsd(n){
+    if(n==null||isNaN(n)) return "—";
+    if(n>=1e9) return "$"+(n/1e9).toFixed(2)+"B";
+    if(n>=1e6) return "$"+(n/1e6).toFixed(1)+"M";
+    if(n>=1e3) return "$"+(n/1e3).toFixed(1)+"K";
+    return "$"+Math.round(n);
+  }
+  function fmtChg(v){
+    if(v==null||isNaN(v)) return '<span class="chg-flat">—</span>';
+    var cls = v>0.05 ? "chg-pos" : (v<-0.05 ? "chg-neg" : "chg-flat");
+    var sign = v>0 ? "+" : "";
+    return '<span class="'+cls+'">'+sign+v.toFixed(1)+"%</span>";
+  }
+  function avatarColor(name){
+    var palette=["#f5b544","#2dd4bf","#a78bfa","#4ade80","#f87171","#60a5fa","#f472b6","#facc15","#34d399","#fb923c"];
+    var h=0; for(var i=0;i<name.length;i++) h=(h*31+name.charCodeAt(i))>>>0;
+    return palette[h%palette.length];
+  }
+  function initials(name){
+    var parts=name.replace(/[^A-Za-z0-9 ]/g," ").split(/\s+/).filter(Boolean);
+    if(!parts.length) return "?";
+    if(parts.length===1) return parts[0].slice(0,2).toUpperCase();
+    return (parts[0][0]+parts[1][0]).toUpperCase();
+  }
+  function tierClass(score){ return score>=85 ? "tier-hi" : (score>=70 ? "tier-mid" : "tier-lo"); }
+  function tierBg(score){ return score>=85 ? "tier-hi-bg" : (score>=70 ? "tier-mid-bg" : "tier-lo-bg"); }
+
+  /* ---------- header / KPIs ---------- */
+  function fmtDate(iso){
+    if(!iso) return "—";
+    var d=new Date(iso);
+    return d.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})+" "+d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+" UTC";
+  }
+  document.getElementById("snap-date").textContent = fmtDate(META.generatedAt);
+  document.getElementById("snap-size").textContent = (META.watchlistSize||ROWS.length).toLocaleString("en-US");
+  document.getElementById("k-count").textContent = (META.watchlistSize||ROWS.length).toLocaleString("en-US");
+  document.getElementById("k-tvl").textContent = fmtUsd(META.aggregateTvlUsd);
+  document.getElementById("k-fdv").textContent = fmtUsd(META.aggregateImpliedFdvUsd);
+  document.getElementById("k-cats").textContent = (META.categories||[]).length;
+  document.getElementById("k-chains").textContent = (META.chains||[]).length+" chains";
+
+  /* ---------- filter options ---------- */
+  function fillSelect(id, items, counts){
+    var sel=document.getElementById(id);
+    items.forEach(function(it){
+      var o=document.createElement("option");
+      o.value=it; o.textContent = counts ? it+" ("+counts[it]+")" : it;
+      sel.appendChild(o);
+    });
+  }
+  var catCounts={}, chainCounts={};
+  ROWS.forEach(function(r){
+    catCounts[r.category]=(catCounts[r.category]||0)+1;
+    (r.chains||[]).forEach(function(c){ chainCounts[c]=(chainCounts[c]||0)+1; });
+  });
+  fillSelect("f-cat", Object.keys(catCounts).sort(), catCounts);
+  var topChains = Object.keys(chainCounts).sort(function(a,b){return chainCounts[b]-chainCounts[a];}).slice(0,40).sort();
+  fillSelect("f-chain", topChains, chainCounts);
+
+  /* ---------- filtering + sorting ---------- */
+  function filtered(){
+    var q=state.q.trim().toLowerCase();
+    return ROWS.filter(function(r){
+      if(q && (r.name+" "+r.slug).toLowerCase().indexOf(q)===-1) return false;
+      if(state.cat && r.category!==state.cat) return false;
+      if(state.chain && (r.chains||[]).indexOf(state.chain)===-1) return false;
+      if(r.tvl < state.minTvl) return false;
+      if(r.score < state.minScore) return false;
+      return true;
+    });
+  }
+  function sorted(rows){
+    var k=state.sortKey, dir=state.sortDir;
+    return rows.slice().sort(function(a,b){
+      var av=a[k], bv=b[k];
+      if(av==null) av = (typeof bv==="string") ? "" : -Infinity;
+      if(bv==null) bv = (typeof av==="string") ? "" : -Infinity;
+      if(typeof av==="string") return dir*av.localeCompare(bv);
+      return dir*(av-bv);
+    });
+  }
+
+  /* ---------- render table ---------- */
+  var tbody=document.getElementById("tbody");
+  function render(){
+    var rows=sorted(filtered());
+    var totalPages=Math.max(1, Math.ceil(rows.length/PAGE_SIZE));
+    if(state.page>totalPages) state.page=totalPages;
+    var start=(state.page-1)*PAGE_SIZE;
+    var pageRows=rows.slice(start, start+PAGE_SIZE);
+
+    document.getElementById("result-count").innerHTML = "Showing <b>"+rows.length.toLocaleString("en-US")+"</b> of "+ROWS.length.toLocaleString("en-US")+" on this board";
+    document.getElementById("empty").style.display = rows.length? "none":"block";
+    document.getElementById("pg-info").textContent = "Page "+state.page+" / "+totalPages;
+    document.getElementById("pg-prev").disabled = state.page<=1;
+    document.getElementById("pg-next").disabled = state.page>=totalPages;
+
+    var html="";
+    pageRows.forEach(function(r){
+      var sel = state.selected===r.slug ? ' class="selected"' : "";
+      html += '<tr data-slug="'+esc(r.slug)+'"'+sel+'>'
+        + '<td class="rank'+(r.rank<=3?" top":"")+'">'+r.rank+"</td>"
+        + '<td><div class="proto"><div class="avatar" style="background:'+avatarColor(r.name)+'">'+esc(initials(r.name))+"</div>"
+        + '<div><div class="pname">'+esc(r.name)+'</div><div class="pslug">'+esc(r.slug)+"</div></div></div></td>"
+        + '<td><span class="badge">'+esc(r.category)+"</span></td>"
+        + '<td class="chains-cell hide-m"><b>'+r.chainCount+"</b> · "+esc(r.topChain||"—")+"</td>"
+        + '<td class="num">'+fmtUsd(r.tvl)+"</td>"
+        + '<td class="num hide-m">'+fmtChg(r.change1d)+"</td>"
+        + '<td class="num hide-m">'+fmtChg(r.change7d)+"</td>"
+        + '<td class="num" style="color:var(--amber);font-weight:600">'+fmtUsd(r.impliedFdvUsd)+"</td>"
+        + '<td class="score-cell"><span class="score-num '+tierClass(r.score)+'">'+r.score.toFixed(1)+'</span>'
+        + '<div class="score-bar"><i class="'+tierBg(r.score)+'" style="width:'+Math.min(100,r.score)+'%"></i></div></td>'
+        + "</tr>";
+    });
+    tbody.innerHTML=html;
+
+    // header arrows
+    document.querySelectorAll("thead th").forEach(function(th){
+      var k=th.getAttribute("data-sort");
+      var base=th.textContent.replace(/ [▲▼]$/,"");
+      th.textContent = base + (k===state.sortKey ? (state.sortDir===1?" ▲":" ▼") : "");
+    });
+
+    tbody.querySelectorAll("tr").forEach(function(tr){
+      tr.addEventListener("click", function(){ openDetail(tr.getAttribute("data-slug")); });
+    });
+  }
+
+  /* ---------- detail drawer ---------- */
+  var drawer=document.getElementById("drawer"), overlay=document.getElementById("overlay");
+  function compBar(label, v){
+    return '<div class="comp-row"><span class="cl">'+label+'</span><span class="bar"><i style="width:'+Math.round(v*100)+'%"></i></span><span class="cv">'+v.toFixed(2)+"</span></div>";
+  }
+  function openDetail(slug){
+    var r=null;
+    for(var i=0;i<ROWS.length;i++) if(ROWS[i].slug===slug){ r=ROWS[i]; break; }
+    if(!r) return;
+    state.selected=slug;
+    var c=r.scoreComponents||{};
+    var ageTxt = r.ageDays==null ? "—" : (r.ageDays>=365 ? (r.ageDays/365).toFixed(1)+" yrs" : r.ageDays+" days");
+    var html = ""
+      + '<div class="d-head"><div class="d-avatar" style="background:'+avatarColor(r.name)+'">'+esc(initials(r.name))+"</div>"
+      + '<div><h2 class="d-title">'+esc(r.name)+'</h2><div class="d-sub">#'+r.rank+' · '+esc(r.category)+' · '+esc(r.slug)+"</div></div></div>"
+      + (r.description ? '<p class="d-desc">'+esc(r.description)+"</p>" : "")
+      + '<div class="d-sec">Key stats</div><div class="stat-grid">'
+      + '<div class="stat"><div class="l">TVL</div><div class="v">'+fmtUsd(r.tvl)+"</div></div>"
+      + '<div class="stat"><div class="l">24h change</div><div class="v">'+fmtChg(r.change1d)+"</div></div>"
+      + '<div class="stat"><div class="l">7d change</div><div class="v">'+fmtChg(r.change7d)+"</div></div>"
+      + '<div class="stat"><div class="l">Chains</div><div class="v">'+r.chainCount+"</div></div>"
+      + '<div class="stat"><div class="l">Age on DefiLlama</div><div class="v">'+ageTxt+"</div></div>"
+      + '<div class="stat"><div class="l">Audits</div><div class="v">'+esc(r.audits||"0")+"</div></div>"
+      + "</div>"
+      + '<div class="d-sec">Chains</div><div class="chain-chips">'
+      + (r.chains||[]).map(function(ch){ return '<span class="badge">'+esc(ch)+"</span>"; }).join("")
+      + "</div>"
+      + '<div class="d-sec">Implied launch value</div><div class="val-box">'
+      + '<div class="val-big">'+fmtUsd(r.impliedFdvUsd)+'</div>'
+      + '<div class="val-assump">'+esc(r.assumptions)+"</div></div>"
+      + '<div class="d-sec">Score breakdown — '+r.score.toFixed(1)+' / 100</div>'
+      + compBar("Implied value (40%)", c.value||0)
+      + compBar("Size / TVL (25%)", c.size||0)
+      + compBar("Momentum (15%)", c.momentum||0)
+      + compBar("Chain reach (10%)", c.reach||0)
+      + compBar("Maturity (10%)", c.maturity||0)
+      + '<div class="d-sec">Farm plan — steps to position</div><ol class="farm">'
+      + (r.farmPlan||[]).map(function(s){ return "<li>"+esc(s)+"</li>"; }).join("")
+      + "</ol>"
+      + '<div class="d-sec">Risks</div><ul class="risks">'
+      + (r.riskNotes||[]).map(function(s){ return "<li>"+esc(s)+"</li>"; }).join("")
+      + "</ul>"
+      + '<div class="d-sec">Links</div><div class="d-links">'
+      + (r.url ? '<a href="'+esc(r.url)+'" target="_blank" rel="noopener">Website ↗</a>' : "")
+      + (r.twitter ? '<a href="https://x.com/'+esc(String(r.twitter).replace(/^@/,""))+'" target="_blank" rel="noopener">X / Twitter ↗</a>' : "")
+      + '<a href="https://defillama.com/protocol/'+esc(r.slug)+'" target="_blank" rel="noopener">DefiLlama ↗</a>'
+      + "</div>";
+    document.getElementById("d-content").innerHTML=html;
+    drawer.classList.add("open"); overlay.classList.add("open");
+    drawer.scrollTop=0;
+    render();
+  }
+  function closeDetail(){
+    drawer.classList.remove("open"); overlay.classList.remove("open");
+    state.selected=null; render();
+  }
+  document.getElementById("d-close").addEventListener("click", closeDetail);
+  overlay.addEventListener("click", closeDetail);
+  document.addEventListener("keydown", function(e){ if(e.key==="Escape") closeDetail(); });
+
+  /* ---------- controls wiring ---------- */
+  function bind(id, ev, fn){ document.getElementById(id).addEventListener(ev, fn); }
+  bind("f-search","input",function(e){ state.q=e.target.value; state.page=1; render(); });
+  bind("f-cat","change",function(e){ state.cat=e.target.value; state.page=1; render(); });
+  bind("f-chain","change",function(e){ state.chain=e.target.value; state.page=1; render(); });
+  bind("f-tvl","change",function(e){ state.minTvl=Number(e.target.value)||0; state.page=1; render(); });
+  bind("f-score","change",function(e){ state.minScore=Number(e.target.value)||0; state.page=1; render(); });
+  bind("f-reset","click",function(){
+    state={q:"",cat:"",chain:"",minTvl:0,minScore:0,sortKey:"rank",sortDir:1,page:1,selected:state.selected};
+    document.getElementById("f-search").value="";
+    document.getElementById("f-cat").value="";
+    document.getElementById("f-chain").value="";
+    document.getElementById("f-tvl").value="0";
+    document.getElementById("f-score").value="0";
+    render();
+  });
+  bind("pg-prev","click",function(){ if(state.page>1){ state.page--; render(); window.scrollTo({top:0,behavior:"smooth"}); } });
+  bind("pg-next","click",function(){ state.page++; render(); window.scrollTo({top:0,behavior:"smooth"}); });
+  document.querySelectorAll("thead th").forEach(function(th){
+    th.addEventListener("click", function(){
+      var k=th.getAttribute("data-sort");
+      if(state.sortKey===k) state.sortDir*=-1;
+      else { state.sortKey=k; state.sortDir = (k==="name"||k==="category"||k==="rank") ? 1 : -1; }
+      render();
+    });
+  });
+
+  /* ---------- URL params (deep links / screenshots) ---------- */
+  var params=new URLSearchParams(window.location.search);
+  if(params.get("q")){ state.q=params.get("q"); document.getElementById("f-search").value=state.q; }
+  if(params.get("cat")){ state.cat=params.get("cat"); document.getElementById("f-cat").value=state.cat; }
+  if(params.get("chain")){ state.chain=params.get("chain"); document.getElementById("f-chain").value=state.chain; }
+  if(params.get("minTvl")){ state.minTvl=Number(params.get("minTvl"))||0; document.getElementById("f-tvl").value=String(state.minTvl); }
+  if(params.get("minScore")){ state.minScore=Number(params.get("minScore"))||0; document.getElementById("f-score").value=String(state.minScore); }
+  if(params.get("sort")){ state.sortKey=params.get("sort"); state.sortDir = params.get("dir")==="asc" ? 1 : -1; }
+
+  render();
+  if(params.get("detail")) openDetail(params.get("detail"));
+})();
+</script>
+</body>
+</html>
