@@ -31,4 +31,4 @@ Node 22.18 or later, standard library only, no network. The program reads the se
 
 ---
 
-Entered on [make.fun](https://make.fun/?ref=REFERRAL_CODE&utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards
+Entered on [make.fun](https://make.fun/?ref=bp4nq6g3&utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards
