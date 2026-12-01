@@ -23,7 +23,10 @@
   <div class="grid2">
     <div>
       <p class="formula" id="formula"></p>
-      <p class="note">The curve is an ordinary-least-squares fit of log(market cap) on log(TVL) over the snapshot's own live-token protocols. Every pre-token protocol is priced by the same function — no name is special-cased, no hand-set multiple. Launch odds come from age cohorts of the same snapshot: the share of protocols that already trade, by age bucket and category, shrunk toward the bucket rate.</p>
+      <p class="note">The curve is an ordinary-least-squares fit of log(market cap) on log(TVL) over the snapshot's own live-token protocols. Every pre-token protocol is priced by the same function — no name is special-cased, no hand-set multiple. Launch odds come from cohorts of the same snapshot: the share of protocols that already trade, by age bucket × category × TVL size tier, shrunk toward the bucket rate. The band around each implied value is the leave-one-out residual interquartile range — the middle half of comparables landed inside it.</p>
+      <h3>The fit, drawn: comparables vs the curve</h3>
+      <div id="scatter"></div>
+      <p class="note">Each dot is a live-token comparable (log TVL → log market cap). The solid line is the fitted curve; the dashed lines are the uncertainty band every board row carries.</p>
       <h3>Launch odds by age bucket</h3>
       <div id="odds-bars"></div>
     </div>
@@ -87,7 +90,7 @@
 <section class="panel">
   <h2>Audit trail — from universe to board</h2>
   <div id="funnel"></div>
-  <p class="note">Exclusions follow the brief's definition of a launch candidate: a protocol that records no token, and is not an exchange, not a versioned pool of another protocol, and not a wrapped, staked or bridged product of an asset that already trades. Every watchlist slug is ranked regardless — the sealed watchlist governs. The program is deterministic: same snapshot in, same bytes out, no clock and no network.</p>
+  <p class="note">Exclusions follow the brief's definition of a launch candidate: a protocol that records no token, and is not an exchange, not a versioned pool of another protocol, and not a pure wrapper of an asset that already trades. Bridges and liquid-staking protocols stay in — 27 of the 128 live-token comparables sit in those categories, so the comparables themselves prove such protocols launch their own tokens. Every watchlist slug is ranked regardless — the sealed watchlist governs. The program is deterministic: same snapshot in, same bytes out, no clock and no network.</p>
 </section>
 
 <footer>

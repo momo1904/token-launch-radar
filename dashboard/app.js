@@ -50,7 +50,32 @@ $("validation-table").innerHTML = [
   ["Odds Brier score (cohort table)", validation.odds_brier],
   ["Odds Brier score (flat base rate)", validation.odds_brier_base_rate],
   ["Odds cohort size / global token rate", (model.odds_cohort ?? "—") + " / " + pct(model.odds_global_rate)],
+  ["Uncertainty band (× implied, LOO quartiles)", "×" + (validation.band_low_mult ?? "—") + " … ×" + (validation.band_high_mult ?? "—")],
 ].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v ?? "—")}</td></tr>`).join("");
+
+/* ------------------------------------------------------------- scatter */
+(function scatter() {
+  const el = $("scatter");
+  const pts = (D.comps || []).filter((p) => p.tvl_usd > 0 && p.mcap_usd > 0);
+  if (!el || pts.length < 5 || typeof model.intercept !== "number" || typeof model.slope !== "number") return;
+  const W = 520, H = 300, padL = 46, padR = 10, padT = 10, padB = 34;
+  const xs = pts.map((p) => Math.log10(p.tvl_usd)), ys = pts.map((p) => Math.log10(p.mcap_usd));
+  const x0 = Math.floor(Math.min(...xs)), x1 = Math.ceil(Math.max(...xs));
+  const y0 = Math.floor(Math.min(...ys)), y1 = Math.ceil(Math.max(...ys));
+  const X = (v) => padL + ((v - x0) / (x1 - x0)) * (W - padL - padR);
+  const Y = (v) => H - padB - ((v - y0) / (y1 - y0)) * (H - padT - padB);
+  const fitY = (lx) => (model.intercept + model.slope * lx * Math.LN10) / Math.LN10;
+  const lo = Math.log10(validation.band_low_mult || 1), hi = Math.log10(validation.band_high_mult || 1);
+  const line = (off) => `M${X(x0).toFixed(1)},${Y(fitY(x0) + off).toFixed(1)} L${X(x1).toFixed(1)},${Y(fitY(x1) + off).toFixed(1)}`;
+  let g = "";
+  for (let e = x0; e <= x1; e++) g += `<text x="${X(e).toFixed(1)}" y="${H - 18}" class="ax" text-anchor="middle">10^${e}</text><line x1="${X(e).toFixed(1)}" y1="${padT}" x2="${X(e).toFixed(1)}" y2="${H - padB}" class="grid"/>`;
+  for (let e = y0; e <= y1; e++) g += `<text x="${padL - 6}" y="${(Y(e) + 3).toFixed(1)}" class="ax" text-anchor="end">10^${e}</text><line x1="${padL}" y1="${Y(e).toFixed(1)}" x2="${W - padR}" y2="${Y(e).toFixed(1)}" class="grid"/>`;
+  const dots = pts.map((p) => `<circle cx="${X(Math.log10(p.tvl_usd)).toFixed(1)}" cy="${Y(Math.log10(p.mcap_usd)).toFixed(1)}" r="2.4" class="dot"><title>${esc(p.name)} — TVL ${money(p.tvl_usd)}, mcap ${money(p.mcap_usd)}</title></circle>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="scatter" role="img" aria-label="Scatter of comparables against the fitted curve">${g}` +
+    `<path d="${line(hi)}" class="bandline"/><path d="${line(lo)}" class="bandline"/><path d="${line(0)}" class="fitline"/>${dots}` +
+    `<text x="${W - padR}" y="${H - 4}" class="ax" text-anchor="end">TVL (USD, log)</text>` +
+    `<text x="${padL}" y="${H - 4}" class="ax">mcap (USD, log) ↑</text></svg>`;
+})();
 
 /* ----------------------------------------------------------- integrity */
 (function integrity() {
@@ -127,11 +152,13 @@ function showDetail(slug) {
     [["Category", r.category ?? "—"], ["Chains", (r.chains || []).join(", ") || "—"],
      ["TVL", money(r.tvl_usd)], ["7d change", r.change_7d === null ? "—" : r.change_7d.toFixed(1) + "%"],
      ["Listed", r.listed_at ?? "—"], ["Age (days)", r.age_days ?? "—"],
-     ["Implied value", money(r.implied_value_usd)], ["Launch odds", pct(r.launch_odds)],
+     ["Implied value", money(r.implied_value_usd)],
+     ["Uncertainty band", money(r.implied_low_usd) + " … " + money(r.implied_high_usd)],
+     ["Launch odds", pct(r.launch_odds)],
      ["Expected value", money(r.expected_value_usd)],
      ["Farm verdict", r.farm_verdict], ["Farm capital", money(r.farm_capital_usd)], ["Farm gas (est.)", money(r.farm_gas_usd)],
     ].map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("") + `</div>` +
-    `<p class="note">Curve arithmetic for this row: ${esc(curveMath)}. Expected value = implied × launch odds (${pct(r.launch_odds)} from its age×category cohort). Verdict: <b>${esc(r.farm_verdict)}</b> — skip when expected value is under $1M or gas exceeds capital; thin when implied is under $10M or gas exceeds half the capital; farm otherwise.</p>` +
+    `<p class="note">Curve arithmetic for this row: ${esc(curveMath)}. The band is the leave-one-out residual interquartile range (×${validation.band_low_mult ?? "—"} … ×${validation.band_high_mult ?? "—"}): the middle half of comparables landed inside it, so treat the point value as the centre of a wide, honest range. Expected value = implied × launch odds (${pct(r.launch_odds)} from its age×category×size cohort). Verdict: <b>${esc(r.farm_verdict)}</b> — skip when expected value is under $1M or gas exceeds capital; thin when implied is under $10M or gas exceeds half the capital; farm otherwise.</p>` +
     `<h3>Farm plan (${(r.farm_steps || []).length} steps)</h3><ol class="steps">` +
     (r.farm_steps || []).map((s) => `<li>${esc(s)}</li>`).join("") + `</ol>`;
   $("detail-panel").scrollIntoView({ behavior: "smooth", block: "start" });
