@@ -1,0 +1,160 @@
+"use strict";
+/* Token Launch Radar dashboard — reads window.RADAR from ../data.js. No network. */
+
+const D = window.RADAR || { rows: [], live: [], model: {}, universe: {} };
+const $ = (id) => document.getElementById(id);
+const money = (n) => (n === null || n === undefined ? "—" : "$" + Math.round(n).toLocaleString("en-US"));
+const pct = (n) => (n === null || n === undefined ? "—" : Math.round(n * 100) + "%");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const rows = D.rows || [];
+const live = D.live || [];
+const model = D.model || {};
+const universe = D.universe || {};
+const validation = model.validation || {};
+
+/* ------------------------------------------------------------ headline */
+const aggregate = rows.reduce((s, r) => s + (r.implied_value_usd || 0), 0);
+$("headline").textContent =
+  rows.length + " pre-token launch candidates ranked by implied launch value · " +
+  (universe.watchlist ?? 0) + " watchlist protocols · " + money(aggregate) + " aggregate implied value";
+$("subline").textContent =
+  "Sealed snapshot as of " + (D.as_of || "—") + " · source: " + (D.source || "—") +
+  " · " + (universe.protocols ?? 0) + " protocols in universe · model " + (model.version || "—");
+
+/* ---------------------------------------------------------------- KPIs */
+const farmCount = rows.filter((r) => r.farm_verdict === "farm").length;
+$("kpis").innerHTML = [
+  [universe.protocols ?? 0, "protocols in snapshot"],
+  [universe.pre_token ?? 0, "record no token"],
+  [universe.watchlist ?? 0, "watchlist (all ranked)"],
+  [rows.length, "ranked candidates"],
+  [money(aggregate), "aggregate implied value"],
+  [farmCount, "farm verdicts"],
+].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+
+/* --------------------------------------------------------------- model */
+$("formula").textContent =
+  "log(mcap) = " + (model.intercept ?? "—") + " + " + (model.slope ?? "—") + " × log(TVL)" +
+  "  ·  R² " + (model.r2 ?? "—") + "  ·  " + (model.comps ?? 0) + " comparables";
+const bucketLabels = ["0–6 months", "6–12 months", "1–2 years", "2–3 years", "3+ years"];
+$("odds-bars").innerHTML = (model.odds_bucket_rates || []).map((r, i) =>
+  `<div class="bar"><span class="lab">${esc(bucketLabels[i] || "bucket " + i)}</span>` +
+  `<span class="track"><span class="fill" style="width:${Math.round(r * 100)}%"></span></span>` +
+  `<span class="val">${pct(r)}</span></div>`).join("");
+$("validation-table").innerHTML = [
+  ["Leave-one-out median |log error| (curve)", validation.loo_median_abs_log_error],
+  ["Leave-one-out within 2× share", validation.loo_within_2x_share],
+  ["Leave-one-out median |log error| (flat median baseline)", validation.loo_flat_median_abs_log_error],
+  ["Walk-forward median |log error| (old → new)", validation.walk_forward_median_abs_log_error],
+  ["Odds Brier score (cohort table)", validation.odds_brier],
+  ["Odds Brier score (flat base rate)", validation.odds_brier_base_rate],
+  ["Odds cohort size / global token rate", (model.odds_cohort ?? "—") + " / " + pct(model.odds_global_rate)],
+].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v ?? "—")}</td></tr>`).join("");
+
+/* ----------------------------------------------------------- integrity */
+(function integrity() {
+  const el = $("integrity");
+  const samples = [rows[0], rows[Math.floor(rows.length / 2)], rows[rows.length - 1]].filter(Boolean);
+  let ok = samples.length > 0 && typeof model.intercept === "number" && typeof model.slope === "number";
+  for (const r of samples) {
+    const recomputed = Math.max(1, Math.round(Math.exp(model.intercept + model.slope * Math.log(r.tvl_usd))));
+    if (Math.abs(recomputed - r.implied_value_usd) > Math.max(2, r.implied_value_usd * 0.01)) ok = false;
+  }
+  el.textContent = ok ? "integrity: PASS — values recompute from the published curve" : "integrity: FAIL";
+  el.className = "integrity " + (ok ? "pass" : "fail");
+})();
+
+/* ------------------------------------------------------------- filters */
+const cats = [...new Set(rows.map((r) => r.category).filter(Boolean))].sort();
+const chains = [...new Set(rows.flatMap((r) => r.chains || []))].sort();
+for (const c of cats) $("f-cat").insertAdjacentHTML("beforeend", `<option>${esc(c)}</option>`);
+for (const c of chains) $("f-chain").insertAdjacentHTML("beforeend", `<option>${esc(c)}</option>`);
+
+const params = new URLSearchParams(location.search);
+$("f-q").value = params.get("q") || "";
+$("f-cat").value = params.get("cat") || "";
+$("f-chain").value = params.get("chain") || "";
+$("f-verdict").value = params.get("verdict") || "";
+$("f-wl").checked = params.get("wl") === "1";
+$("f-sort").value = params.get("sort") || "rank";
+
+function filtered() {
+  const q = $("f-q").value.trim().toLowerCase();
+  const cat = $("f-cat").value, chain = $("f-chain").value, verdict = $("f-verdict").value;
+  const wl = $("f-wl").checked, sort = $("f-sort").value;
+  let out = rows.filter((r) =>
+    (!q || r.name.toLowerCase().includes(q) || r.slug.toLowerCase().includes(q)) &&
+    (!cat || r.category === cat) &&
+    (!chain || (r.chains || []).includes(chain)) &&
+    (!verdict || r.farm_verdict === verdict) &&
+    (!wl || r.watchlist));
+  const key = { rank: (r) => r.rank, expected: (r) => -r.expected_value_usd, odds: (r) => -r.launch_odds, tvl: (r) => -r.tvl_usd }[sort] || ((r) => r.rank);
+  return out.sort((a, b) => key(a) - key(b) || a.rank - b.rank);
+}
+
+function renderBoard() {
+  const list = filtered();
+  $("count").textContent = list.length + " of " + rows.length + " shown";
+  $("board-body").innerHTML = list.map((r) =>
+    `<tr data-slug="${esc(r.slug)}"><td>${r.rank}</td>` +
+    `<td><b>${esc(r.name)}</b>${r.watchlist ? '<span class="badge">watchlist</span>' : ""}<br><small>${esc(r.slug)}</small></td>` +
+    `<td>${esc(r.category ?? "—")}</td><td>${esc((r.chains || []).slice(0, 3).join(", "))}${(r.chains || []).length > 3 ? " +" + ((r.chains || []).length - 3) : ""}</td>` +
+    `<td class="num">${money(r.tvl_usd)}</td><td class="num"><b>${money(r.implied_value_usd)}</b></td>` +
+    `<td class="num">${pct(r.launch_odds)}</td><td class="num">${money(r.expected_value_usd)}</td>` +
+    `<td><span class="chip ${esc(r.farm_verdict)}">${esc(r.farm_verdict)}</span></td></tr>`).join("");
+  for (const tr of $("board-body").querySelectorAll("tr")) {
+    tr.addEventListener("click", () => showDetail(tr.dataset.slug));
+  }
+}
+for (const id of ["f-q", "f-cat", "f-chain", "f-verdict", "f-wl", "f-sort"]) {
+  $(id).addEventListener("input", renderBoard);
+  $(id).addEventListener("change", renderBoard);
+}
+renderBoard();
+
+/* -------------------------------------------------------------- detail */
+function showDetail(slug) {
+  const r = rows.find((x) => x.slug === slug);
+  if (!r) return;
+  $("detail-panel").hidden = false;
+  $("detail-title").textContent = "#" + r.rank + " " + r.name + (r.watchlist ? " (watchlist)" : "");
+  const curveMath = typeof model.intercept === "number"
+    ? "exp(" + model.intercept + " + " + model.slope + " × log(" + r.tvl_usd.toLocaleString("en-US") + ")) = " + money(r.implied_value_usd)
+    : "—";
+  $("detail-body").innerHTML =
+    `<div class="kv">` +
+    [["Category", r.category ?? "—"], ["Chains", (r.chains || []).join(", ") || "—"],
+     ["TVL", money(r.tvl_usd)], ["7d change", r.change_7d === null ? "—" : r.change_7d.toFixed(1) + "%"],
+     ["Listed", r.listed_at ?? "—"], ["Age (days)", r.age_days ?? "—"],
+     ["Implied value", money(r.implied_value_usd)], ["Launch odds", pct(r.launch_odds)],
+     ["Expected value", money(r.expected_value_usd)],
+     ["Farm verdict", r.farm_verdict], ["Farm capital", money(r.farm_capital_usd)], ["Farm gas (est.)", money(r.farm_gas_usd)],
+    ].map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("") + `</div>` +
+    `<p class="note">Curve arithmetic for this row: ${esc(curveMath)}. Expected value = implied × launch odds (${pct(r.launch_odds)} from its age×category cohort). Verdict: <b>${esc(r.farm_verdict)}</b> — skip when expected value is under $1M or gas exceeds capital; thin when implied is under $10M or gas exceeds half the capital; farm otherwise.</p>` +
+    `<h3>Farm plan (${(r.farm_steps || []).length} steps)</h3><ol class="steps">` +
+    (r.farm_steps || []).map((s) => `<li>${esc(s)}</li>`).join("") + `</ol>`;
+  $("detail-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+if (params.get("detail")) showDetail(params.get("detail"));
+
+/* ---------------------------------------------------------------- live */
+$("live-body").innerHTML = live.map((p) => {
+  const chg = p.change_7d === null || p.change_7d === undefined ? "—" :
+    `<span class="${p.change_7d >= 0 ? "pos" : "neg"}">${p.change_7d >= 0 ? "+" : ""}${p.change_7d.toFixed(1)}%</span>`;
+  return `<tr><td><b>${esc(p.name)}</b><br><small>${esc(p.slug)}</small></td><td>${esc(p.category ?? "—")}</td>` +
+    `<td>${esc((p.chains || []).slice(0, 3).join(", "))}</td><td class="num">${money(p.tvl_usd)}</td>` +
+    `<td class="num">${money(p.mcap_usd)}</td><td class="num">${chg}</td></tr>`;
+}).join("");
+
+/* -------------------------------------------------------------- funnel */
+const stages = [
+  [universe.protocols ?? 0, "in sealed snapshot"],
+  [universe.pre_token ?? 0, "record no token"],
+  [rows.length, "ranked (watchlist + rankable)"],
+  [universe.watchlist ?? 0, "watchlist, all covered"],
+  [live.length, "live-token shown separately"],
+];
+$("funnel").innerHTML = `<div class="funnel">` + stages.map(([v, l], i) =>
+  (i > 0 ? `<span class="arrow">→</span>` : "") + `<div class="stage"><b>${esc(v)}</b><span>${esc(l)}</span></div>`
+).join("") + `</div>`;
