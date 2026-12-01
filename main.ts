@@ -42,6 +42,13 @@ interface Snapshot {
   watchlist: string[];
 }
 
+interface NearestComp {
+  slug: string;
+  name: string;
+  tvl_usd: number;
+  mcap_usd: number;
+}
+
 interface BoardRow {
   rank: number;
   slug: string;
@@ -60,6 +67,9 @@ interface BoardRow {
   implied_value_usd: number;
   implied_low_usd: number;
   implied_high_usd: number;
+  /** Cross-check: median market cap of the nearest live-token comparables (same category when available). */
+  neighbor_median_usd: number;
+  nearest_comps: NearestComp[];
   launch_odds: number;
   expected_value_usd: number;
   farm_verdict: "farm" | "thin" | "skip";
@@ -286,6 +296,24 @@ function curveValue(curve: Curve, tvl: number): number {
   return Math.max(1, Math.round(Math.exp(curve.intercept + curve.slope * Math.log(tvl))));
 }
 
+/** The k live-token comparables nearest in log-TVL, same category first when at least three exist. */
+function nearestComps(comps: SnapshotProtocol[], p: SnapshotProtocol, k: number): SnapshotProtocol[] {
+  const others = comps.filter((c) => c.slug !== p.slug && c.tvl_usd > 0);
+  const sameCat = others.filter((c) => c.category === p.category);
+  const pool = sameCat.length >= 3 ? sameCat : others;
+  const target = Math.log(Math.max(1, p.tvl_usd));
+  return [...pool]
+    .sort((a, b) => Math.abs(Math.log(a.tvl_usd) - target) - Math.abs(Math.log(b.tvl_usd) - target) || cmpStr(a.slug, b.slug))
+    .slice(0, k);
+}
+
+function neighborMedian(comps: SnapshotProtocol[], p: SnapshotProtocol): number {
+  const ns = nearestComps(comps, p, 5);
+  if (ns.length === 0) return 1;
+  const mcaps = ns.map((c) => c.mcap_usd as number).sort((a, b) => a - b);
+  return Math.max(1, Math.round(median(mcaps)));
+}
+
 /* -------------------------------------------------------------- launch odds */
 
 const AGE_BUCKETS: Array<[number, number]> = [
@@ -369,6 +397,8 @@ interface Validation {
   odds_brier_oos_base_rate: number;
   /** Curve slope when comp TVL is winsorized to the 5th–95th percentile — a stability check against outliers. */
   slope_winsorized_5_95: number;
+  /** Leave-one-out error of the neighbor-median alternative, reported so the curve's win is auditable. */
+  neighbor_loo_median_abs_log_error: number;
   /** Multipliers from the leave-one-out residual quartiles: the middle half of comps landed within [low, high] × the curve. */
   band_low_mult: number;
   band_high_mult: number;
@@ -439,6 +469,14 @@ function validate(snapshot: Snapshot, comps: SnapshotProtocol[], odds: OddsTable
   const hi95 = pct(0.95);
   const winsorized = comps.map((p) => ({ ...p, tvl_usd: Math.min(hi95, Math.max(lo5, p.tvl_usd)) }));
   const slopeWinsorized = fitCurve(winsorized).slope;
+  // The neighbor-median alternative, scored the same leave-one-out way. It loses to the curve
+  // on this snapshot, so it ships as a per-row cross-check, not as the ranking value.
+  const neighborPairs: Array<[number, number]> = [];
+  for (let i = 0; i < comps.length; i++) {
+    const held = comps[i] as SnapshotProtocol;
+    const rest = comps.filter((_, j) => j !== i);
+    neighborPairs.push([neighborMedian(rest, held), held.mcap_usd as number]);
+  }
   return {
     loo_median_abs_log_error: medianAbsLogError(looPairs),
     loo_within_2x_share: comps.length > 0 ? round4(within2x / comps.length) : 0,
@@ -449,6 +487,7 @@ function validate(snapshot: Snapshot, comps: SnapshotProtocol[], odds: OddsTable
     odds_brier_oos: round4(brierOos / oosDenom),
     odds_brier_oos_base_rate: round4(brierOosBase / oosDenom),
     slope_winsorized_5_95: round4(slopeWinsorized),
+    neighbor_loo_median_abs_log_error: medianAbsLogError(neighborPairs),
     band_low_mult: bandLow,
     band_high_mult: bandHigh,
   };
@@ -553,7 +592,11 @@ function stepString(text: string, cost: string, time: string): string {
   return s;
 }
 
-function farmPlan(p: SnapshotProtocol, age: number | null): { steps: string[]; capital: number; gas: number; verdict: "farm" | "thin" | "skip" } {
+function farmPlan(
+  p: SnapshotProtocol,
+  age: number | null,
+  neighbors: SnapshotProtocol[],
+): { steps: string[]; capital: number; gas: number; verdict: "farm" | "thin" | "skip" } {
   const chain = p.chains.length > 0 ? (p.chains[0] as string) : "its main chain";
   const gasPerTx = CHAIN_GAS_USD[chain] ?? 1;
   const capital = capitalFor(p.tvl_usd);
@@ -561,12 +604,20 @@ function farmPlan(p: SnapshotProtocol, age: number | null): { steps: string[]; c
   const txs = 2 + weeks + 1;
   const gas = Math.round(txs * gasPerTx * 100) / 100;
   const money = (n: number): string => `$${n.toLocaleString("en-US")}`;
+  const bench =
+    neighbors.length >= 2
+      ? `Benchmark against ${neighbors[0]?.name} (${money(neighbors[0]?.mcap_usd ?? 0)} mcap) and ${neighbors[1]?.name} (${money(neighbors[1]?.mcap_usd ?? 0)} mcap) — the live-token ${p.category ?? "DeFi"} protocols nearest to ${p.name} in TVL; mirror the usage patterns their communities reward`
+      : `Benchmark against live-token ${p.category ?? "DeFi"} protocols of similar TVL and mirror the usage patterns their communities reward`;
+  const ageFact =
+    p.listed_at !== null && age !== null
+      ? `listed ${p.listed_at} (${age} days ago${p.change_7d !== null ? `, TVL ${p.change_7d >= 0 ? "+" : ""}${p.change_7d.toFixed(1)}% in 7d` : ""})`
+      : "listing date not recorded in the snapshot";
   const steps = [
     stepString(`Set up one dedicated wallet and fund it with ${money(capital)} for ${p.name}; keep activity organic, never sybil across wallets`, `${money(capital)} capital, ~$${gasPerTx.toFixed(2)} gas to fund`, "30 minutes"),
     stepString(coreAction(p.category, p.name, chain), `part of the ${money(capital)} position, ~$${gasPerTx.toFixed(2)} gas`, "1 hour"),
     stepString(secondAction(p.category, p.name, chain), `~$${gasPerTx.toFixed(2)} gas`, "30 minutes"),
-    stepString(`Hold the position for ${weeks} weeks with one small top-up or rebalance mid-way; claim and restake any rewards once`, `~$${gasPerTx.toFixed(2)} gas per weekly touch`, `${weeks} weeks, minutes per week`),
-    stepString(`Track ${p.name}'s official channels for a points program or token announcement and favour the actions it weights most`, "free", "10 minutes per week"),
+    stepString(bench, "free", "30 minutes of research"),
+    stepString(`Hold the position for ${weeks} weeks (${ageFact}) with one small top-up or rebalance mid-way; claim and restake any rewards once, and track ${p.name}'s official channels weekly for a points program or token announcement`, `~$${gasPerTx.toFixed(2)} gas per weekly touch`, `${weeks} weeks, minutes per week`),
     stepString(`Exit cleanly: withdraw, repay anything borrowed, and keep tx hashes and dates as proof of usage for any snapshot`, `~$${gasPerTx.toFixed(2)} gas`, "30 minutes"),
   ];
   return { steps, capital, gas, verdict: "farm" };
@@ -599,8 +650,9 @@ function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; curve: Curve; odds:
     const age = ageDays(snapshot.as_of, p.listed_at);
     const implied = curveValue(curve, p.tvl_usd);
     const o = launchOdds(odds, p, age);
-    const plan = farmPlan(p, age);
-    return { p, age, implied, odds: o, plan };
+    const neighbors = nearestComps(comps, p, 5);
+    const plan = farmPlan(p, age, neighbors);
+    return { p, age, implied, odds: o, plan, neighbors };
   });
   scored.sort((a, b) => b.implied - a.implied || cmpStr(a.p.slug, b.p.slug));
   const rows: BoardRow[] = scored.map((s, i) => ({
@@ -621,6 +673,13 @@ function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; curve: Curve; odds:
     implied_value_usd: s.implied,
     implied_low_usd: Math.max(1, Math.round(s.implied * validation.band_low_mult)),
     implied_high_usd: Math.max(1, Math.round(s.implied * validation.band_high_mult)),
+    neighbor_median_usd: neighborMedian(comps, s.p),
+    nearest_comps: s.neighbors.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      tvl_usd: Math.round(c.tvl_usd),
+      mcap_usd: Math.round(c.mcap_usd as number),
+    })),
     launch_odds: s.odds,
     expected_value_usd: Math.round(s.implied * s.odds),
     farm_verdict: verdictFor(s.implied, Math.round(s.implied * s.odds), s.plan.capital, s.plan.gas),
@@ -684,8 +743,17 @@ const live = snapshot.protocols
   }));
 
 const preTokenCount = snapshot.protocols.filter(isPreToken).length;
+const exclusions = { cex: 0, derivative_category: 0, versioned_name: 0, wrapped_name: 0, exchange_prefix: 0 };
+for (const p of snapshot.protocols) {
+  if (!isPreToken(p) || isRankable(p)) continue;
+  if (p.category === "CEX") exclusions.cex++;
+  else if (p.category !== null && DERIVATIVE_CATEGORIES.has(p.category)) exclusions.derivative_category++;
+  else if (VERSIONED.test(p.name)) exclusions.versioned_name++;
+  else if (WRAPPED.test(p.name) || WRAPPED_TICKER.test(p.name)) exclusions.wrapped_name++;
+  else if (EXCHANGE_PREFIXES.some((e) => p.name.startsWith(e))) exclusions.exchange_prefix++;
+}
 const modelBlock = {
-  version: "radar-momo-2.1",
+  version: "radar-momo-3",
   formula: "implied = exp(intercept + slope * log(tvl_usd)); expected = implied * launch_odds; band = implied x LOO residual quartiles",
   intercept: round4(curve.intercept),
   slope: round4(curve.slope),
@@ -702,6 +770,7 @@ const universe = {
   watchlist: snapshot.watchlist.length,
   board_size: rows.length,
   live_shown: live.length,
+  exclusions,
 };
 
 mkdirSync(OUT, { recursive: true });
@@ -733,6 +802,8 @@ const radar = {
     implied_value_usd: r.implied_value_usd,
     implied_low_usd: r.implied_low_usd,
     implied_high_usd: r.implied_high_usd,
+    neighbor_median_usd: r.neighbor_median_usd,
+    nearest_comps: r.nearest_comps,
     launch_odds: r.launch_odds,
     expected_value_usd: r.expected_value_usd,
     farm_verdict: r.farm_verdict,
