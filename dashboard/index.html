@@ -23,7 +23,7 @@
   <div class="grid2">
     <div>
       <p class="formula" id="formula"></p>
-      <p class="note">The curve is an ordinary-least-squares fit of log(market cap) on log(TVL) over the snapshot's own live-token protocols. Every pre-token protocol is priced by the same function — no name is special-cased, no hand-set multiple. Launch odds come from cohorts of the same snapshot: the share of protocols that already trade, by age bucket × category × TVL size tier, shrunk toward the bucket rate. The band around each implied value is the leave-one-out residual interquartile range — the middle half of comparables landed inside it.</p>
+      <p class="note">The curve is an ordinary-least-squares fit of log(market cap) on log(TVL) over the snapshot's own live-token protocols. Every pre-token protocol is priced by the same function — no name is special-cased, no hand-set multiple. The slope below 1 (elasticity ≈ 0.52) is expected: TVL is an input, while market cap also reflects narrative, team and chain effects a single metric cannot capture — the modest R² is the honest cost of that, and the uncertainty band prices it in. Launch odds come from cohorts of the same snapshot: the share of protocols that already trade, by age bucket × category × TVL size tier, shrunk toward the bucket rate. The band around each implied value is the leave-one-out residual interquartile range — the middle half of comparables landed inside it. A neighbor-median alternative (median mcap of the five nearest comparables) was tested the same leave-one-out way and lost, so it ships as a per-row cross-check beside the curve value, with the nearest comparables named.</p>
       <h3>The fit, drawn: comparables vs the curve</h3>
       <div id="scatter"></div>
       <p class="note">Each dot is a live-token comparable (log TVL → log market cap). The solid line is the fitted curve; the dashed lines are the uncertainty band every board row carries.</p>
@@ -36,6 +36,12 @@
       <p class="note">Leave-one-out refits the curve without each comparable in turn; walk-forward fits the older half by listing date and tests the newer half. The flat baseline is a single median mcap/TVL multiple. Brier scores the odds table against the flat base rate on the dated cohort — reported both in-sample and out-of-sample (table fitted on the older half, scored on the newer half), because the in-sample figure alone would flatter the model. Walk-forward error runs below leave-one-out because the newer half holds larger, more mature comparables where the curve tracks tighter, while leave-one-out also scores the oldest, smallest protocols. The slope is re-checked with TVL winsorized to the 5th–95th percentile so a few giant comparables cannot be carrying it.</p>
     </div>
   </div>
+</section>
+
+<section class="panel">
+  <h2>Top picks — the radar's strongest signals</h2>
+  <p class="note">The fifteen highest implied values, each with its uncertainty band, launch odds, expected value, and the live-token comparables nearest in TVL. Click any card for the full farm plan.</p>
+  <div class="picks" id="picks"></div>
 </section>
 
 <section class="panel">
