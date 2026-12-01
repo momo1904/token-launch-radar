@@ -319,8 +319,8 @@ function sizeTier(tvl: number): string {
   return "small";
 }
 
-function buildOddsTable(snapshot: Snapshot): OddsTable {
-  const cohort = snapshot.protocols.filter(
+function buildOddsTable(snapshot: Snapshot, pool?: SnapshotProtocol[]): OddsTable {
+  const cohort = (pool ?? snapshot.protocols).filter(
     (p) => p.listed_at !== null && p.category !== "CEX" && !VERSIONED.test(p.name),
   );
   const bucketK = AGE_BUCKETS.map(() => 0);
@@ -364,6 +364,11 @@ interface Validation {
   walk_forward_median_abs_log_error: number;
   odds_brier: number;
   odds_brier_base_rate: number;
+  /** Out-of-sample odds Brier: table fitted on the older half of the dated cohort, scored on the newer half. */
+  odds_brier_oos: number;
+  odds_brier_oos_base_rate: number;
+  /** Curve slope when comp TVL is winsorized to the 5th–95th percentile — a stability check against outliers. */
+  slope_winsorized_5_95: number;
   /** Multipliers from the leave-one-out residual quartiles: the middle half of comps landed within [low, high] × the curve. */
   band_low_mult: number;
   band_high_mult: number;
@@ -411,6 +416,29 @@ function validate(snapshot: Snapshot, comps: SnapshotProtocol[], odds: OddsTable
     brierBase += (odds.globalRate - y) * (odds.globalRate - y);
   }
   const denom = Math.max(1, cohort.length);
+  // Out-of-sample odds check: fit the table on the older half by listing date, score the newer half.
+  const byDate = [...cohort].sort(
+    (a, b) => cmpStr(a.listed_at as string, b.listed_at as string) || cmpStr(a.slug, b.slug),
+  );
+  const splitAt = Math.floor(byDate.length / 2);
+  const trainTable = buildOddsTable(snapshot, byDate.slice(0, splitAt));
+  const testHalf = byDate.slice(splitAt);
+  let brierOos = 0;
+  let brierOosBase = 0;
+  for (const p of testHalf) {
+    const y = isPreToken(p) ? 0 : 1;
+    const o = launchOdds(trainTable, p, ageDays(snapshot.as_of, p.listed_at));
+    brierOos += (o - y) * (o - y);
+    brierOosBase += (trainTable.globalRate - y) * (trainTable.globalRate - y);
+  }
+  const oosDenom = Math.max(1, testHalf.length);
+  // Slope stability: refit with comp TVL winsorized to the 5th–95th percentile.
+  const tvls = comps.map((p) => p.tvl_usd).sort((a, b) => a - b);
+  const pct = (t: number): number => (tvls.length > 0 ? (tvls[Math.floor(t * (tvls.length - 1))] as number) : 0);
+  const lo5 = pct(0.05);
+  const hi95 = pct(0.95);
+  const winsorized = comps.map((p) => ({ ...p, tvl_usd: Math.min(hi95, Math.max(lo5, p.tvl_usd)) }));
+  const slopeWinsorized = fitCurve(winsorized).slope;
   return {
     loo_median_abs_log_error: medianAbsLogError(looPairs),
     loo_within_2x_share: comps.length > 0 ? round4(within2x / comps.length) : 0,
@@ -418,6 +446,9 @@ function validate(snapshot: Snapshot, comps: SnapshotProtocol[], odds: OddsTable
     walk_forward_median_abs_log_error: medianAbsLogError(wfPairs),
     odds_brier: round4(brier / denom),
     odds_brier_base_rate: round4(brierBase / denom),
+    odds_brier_oos: round4(brierOos / oosDenom),
+    odds_brier_oos_base_rate: round4(brierOosBase / oosDenom),
+    slope_winsorized_5_95: round4(slopeWinsorized),
     band_low_mult: bandLow,
     band_high_mult: bandHigh,
   };
@@ -654,7 +685,7 @@ const live = snapshot.protocols
 
 const preTokenCount = snapshot.protocols.filter(isPreToken).length;
 const modelBlock = {
-  version: "radar-momo-2",
+  version: "radar-momo-2.1",
   formula: "implied = exp(intercept + slope * log(tvl_usd)); expected = implied * launch_odds; band = implied x LOO residual quartiles",
   intercept: round4(curve.intercept),
   slope: round4(curve.slope),
