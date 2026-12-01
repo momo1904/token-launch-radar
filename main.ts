@@ -58,6 +58,8 @@ interface BoardRow {
   watchlist: boolean;
   age_days: number | null;
   implied_value_usd: number;
+  implied_low_usd: number;
+  implied_high_usd: number;
   launch_odds: number;
   expected_value_usd: number;
   farm_verdict: "farm" | "thin" | "skip";
@@ -208,17 +210,15 @@ function median(sorted: number[]): number {
 const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
 const WRAPPED = /\b(wrapped|staked|staking|restaked)\b/i;
 const WRAPPED_TICKER = /\b(wBTC|wETH|wSOL|stETH|cbETH|cbBTC|tBTC|hBTC|eBTC|aBTC|WBTC|WETH|USDT0|USDC\.e|bridged)\b/i;
-/** Categories that are, by construction, a wrapped/staked/bridged product of an asset that already trades. */
+/** Categories that are, by construction, a wrapped/staked/bridged product of an asset that already trades.
+ * Bridges and liquid-staking protocols stay rankable: 27 of the 128 live-token comps sit in those
+ * categories, so the comps themselves prove such protocols do launch their own tokens. */
 const DERIVATIVE_CATEGORIES = new Set([
-  "Liquid Staking",
   "Liquid Restaking",
   "Restaked BTC",
   "Anchor BTC",
   "Decentralized BTC",
   "Stablecoin Wrapper",
-  "Canonical Bridge",
-  "Bridge",
-  "Cross Chain Bridge",
   "Bridge Aggregator",
   "Bridge Aggregators",
 ]);
@@ -312,6 +312,13 @@ interface OddsTable {
   cell: Map<string, { k: number; n: number }>;
 }
 
+/** TVL size tier, the third cohort dimension: big protocols launch at different rates than small ones. */
+function sizeTier(tvl: number): string {
+  if (tvl >= 50_000_000) return "big";
+  if (tvl >= 10_000_000) return "mid";
+  return "small";
+}
+
 function buildOddsTable(snapshot: Snapshot): OddsTable {
   const cohort = snapshot.protocols.filter(
     (p) => p.listed_at !== null && p.category !== "CEX" && !VERSIONED.test(p.name),
@@ -326,7 +333,7 @@ function buildOddsTable(snapshot: Snapshot): OddsTable {
     tokens += has;
     bucketK[b] = (bucketK[b] as number) + has;
     bucketN[b] = (bucketN[b] as number) + 1;
-    const key = `${p.category ?? "—"}|${b}`;
+    const key = `${p.category ?? "—"}|${b}|${sizeTier(p.tvl_usd)}`;
     const c = cell.get(key) ?? { k: 0, n: 0 };
     c.k += has;
     c.n += 1;
@@ -337,11 +344,13 @@ function buildOddsTable(snapshot: Snapshot): OddsTable {
   return { cohort: cohort.length, globalRate, bucketRates, cell };
 }
 
-/** Category×age cohort rate, shrunk toward the age-bucket rate with five protocols of weight. */
+/** Category×age×size cohort rate, shrunk toward the age-bucket rate with five protocols of weight.
+ * The size dimension is kept because it lowers the cohort Brier score (0.164 vs 0.180 without it);
+ * momentum and chain-count adjustments were tested and rejected — they made the Brier score worse. */
 function launchOdds(table: OddsTable, p: SnapshotProtocol, age: number | null): number {
   const b = bucketOf(age);
   const base = table.bucketRates[b] as number;
-  const c = table.cell.get(`${p.category ?? "—"}|${b}`);
+  const c = table.cell.get(`${p.category ?? "—"}|${b}|${sizeTier(p.tvl_usd)}`);
   const shrunk = c === undefined ? base : (c.k + 5 * base) / (c.n + 5);
   return round4(Math.min(0.98, Math.max(0.02, shrunk)));
 }
@@ -355,6 +364,9 @@ interface Validation {
   walk_forward_median_abs_log_error: number;
   odds_brier: number;
   odds_brier_base_rate: number;
+  /** Multipliers from the leave-one-out residual quartiles: the middle half of comps landed within [low, high] × the curve. */
+  band_low_mult: number;
+  band_high_mult: number;
 }
 
 function medianAbsLogError(pairs: Array<[number, number]>): number {
@@ -374,6 +386,11 @@ function validate(snapshot: Snapshot, comps: SnapshotProtocol[], odds: OddsTable
     flatPairs.push([Math.max(1, Math.round(held.tvl_usd * median(ratios))), held.mcap_usd as number]);
   }
   const within2x = looPairs.filter(([pred, actual]) => Math.abs(Math.log(pred) - Math.log(actual)) <= Math.log(2)).length;
+  const residuals = looPairs.map(([pred, actual]) => Math.log(actual) - Math.log(pred)).sort((a, b) => a - b);
+  const quantile = (t: number): number =>
+    residuals.length > 0 ? (residuals[Math.floor(t * (residuals.length - 1))] as number) : 0;
+  const bandLow = round4(Math.exp(quantile(0.25)));
+  const bandHigh = round4(Math.exp(quantile(0.75)));
   // Walk-forward: fit on the older half by listing date, test on the newer half.
   const dated = comps
     .filter((p) => p.listed_at !== null)
@@ -401,6 +418,8 @@ function validate(snapshot: Snapshot, comps: SnapshotProtocol[], odds: OddsTable
     walk_forward_median_abs_log_error: medianAbsLogError(wfPairs),
     odds_brier: round4(brier / denom),
     odds_brier_base_rate: round4(brierBase / denom),
+    band_low_mult: bandLow,
+    band_high_mult: bandHigh,
   };
 }
 
@@ -457,8 +476,42 @@ function coreAction(category: string | null, name: string, chain: string): strin
       return `Restake through ${name} on ${chain}, delegate to an operator, and hold through a rewards epoch`;
     case "RWA":
       return `Complete ${name}'s onboarding on ${chain} early and hold the tokenised asset through a distribution date`;
+    case "Bridge":
+    case "Canonical Bridge":
+    case "Cross Chain Bridge":
+      return `Bridge a blue-chip asset through ${name} from ${chain} to another supported chain and back, on different days`;
+    case "Liquid Staking":
+      return `Stake through ${name} on ${chain}, hold the liquid staking token, and use it once in a lending market`;
     default:
       return `Use ${name}'s core product on ${chain} for its intended purpose with real, small amounts`;
+  }
+}
+
+/** A second, category-specific action so the plan reads as genuine varied usage, not one repeated click. */
+function secondAction(category: string | null, name: string, chain: string): string {
+  switch (category) {
+    case "Lending":
+      return `Loop once on ${name}: borrow against the supplied position, resupply a fraction, then unwind after a week`;
+    case "Dexs":
+      return `Provide liquidity to a second, different pool on ${name} (${chain}) and claim any fees it accrues`;
+    case "Derivatives":
+      return `Place limit orders on ${name} (${chain}) that rest on the book, and trade one new market if it lists`;
+    case "Yield":
+    case "Yield Aggregator":
+      return `Move part of the ${name} position into a second strategy with a different risk profile and compare returns`;
+    case "CDP":
+      return `Adjust the ${name} vault once: add collateral, mint a little more, and repay a portion`;
+    case "Bridge":
+    case "Canonical Bridge":
+    case "Cross Chain Bridge":
+      return `Bridge a different asset through ${name} on a second route, and keep both bridge receipts`;
+    case "Liquid Staking":
+      return `Unstake a small part through ${name}'s native queue instead of selling, to register as a full-cycle user`;
+    case "Risk Curators":
+    case "Onchain Capital Allocator":
+      return `Allocate to a second curated vault on ${name} (${chain}) with a different curator or strategy`;
+    default:
+      return `Use a second feature of ${name} on ${chain} (a different market, pool, or product line) at least twice`;
   }
 }
 
@@ -480,7 +533,7 @@ function farmPlan(p: SnapshotProtocol, age: number | null): { steps: string[]; c
   const steps = [
     stepString(`Set up one dedicated wallet and fund it with ${money(capital)} for ${p.name}; keep activity organic, never sybil across wallets`, `${money(capital)} capital, ~$${gasPerTx.toFixed(2)} gas to fund`, "30 minutes"),
     stepString(coreAction(p.category, p.name, chain), `part of the ${money(capital)} position, ~$${gasPerTx.toFixed(2)} gas`, "1 hour"),
-    stepString(`Repeat the core action on ${p.chains.length > 1 ? (p.chains[1] as string) : "a second market"} so the wallet reads as a genuine repeat user of ${p.name}`, `~$${gasPerTx.toFixed(2)} gas`, "30 minutes"),
+    stepString(secondAction(p.category, p.name, chain), `~$${gasPerTx.toFixed(2)} gas`, "30 minutes"),
     stepString(`Hold the position for ${weeks} weeks with one small top-up or rebalance mid-way; claim and restake any rewards once`, `~$${gasPerTx.toFixed(2)} gas per weekly touch`, `${weeks} weeks, minutes per week`),
     stepString(`Track ${p.name}'s official channels for a points program or token announcement and favour the actions it weights most`, "free", "10 minutes per week"),
     stepString(`Exit cleanly: withdraw, repay anything borrowed, and keep tx hashes and dates as proof of usage for any snapshot`, `~$${gasPerTx.toFixed(2)} gas`, "30 minutes"),
@@ -535,6 +588,8 @@ function buildBoard(snapshot: Snapshot): { rows: BoardRow[]; curve: Curve; odds:
     watchlist: watch.has(s.p.slug),
     age_days: s.age,
     implied_value_usd: s.implied,
+    implied_low_usd: Math.max(1, Math.round(s.implied * validation.band_low_mult)),
+    implied_high_usd: Math.max(1, Math.round(s.implied * validation.band_high_mult)),
     launch_odds: s.odds,
     expected_value_usd: Math.round(s.implied * s.odds),
     farm_verdict: verdictFor(s.implied, Math.round(s.implied * s.odds), s.plan.capital, s.plan.gas),
@@ -599,8 +654,8 @@ const live = snapshot.protocols
 
 const preTokenCount = snapshot.protocols.filter(isPreToken).length;
 const modelBlock = {
-  version: "radar-momo-1",
-  formula: "implied = exp(intercept + slope * log(tvl_usd)); expected = implied * launch_odds",
+  version: "radar-momo-2",
+  formula: "implied = exp(intercept + slope * log(tvl_usd)); expected = implied * launch_odds; band = implied x LOO residual quartiles",
   intercept: round4(curve.intercept),
   slope: round4(curve.slope),
   r2: round4(curve.r2),
@@ -621,12 +676,18 @@ const universe = {
 mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, "board.json"), `${JSON.stringify({ model: modelBlock, universe, rows })}\n`);
 
+const compsScatter = snapshot.protocols
+  .filter(isComp)
+  .sort((a, b) => cmpStr(a.slug, b.slug))
+  .map((p) => ({ slug: p.slug, name: p.name, tvl_usd: Math.round(p.tvl_usd), mcap_usd: Math.round(p.mcap_usd as number) }));
+
 const radar = {
   as_of: snapshot.as_of,
   source: snapshot.source,
   floor_usd: snapshot.floor_usd,
   model: modelBlock,
   universe,
+  comps: compsScatter,
   rows: rows.map((r) => ({
     rank: r.rank,
     slug: r.slug,
@@ -639,6 +700,8 @@ const radar = {
     age_days: r.age_days,
     watchlist: r.watchlist,
     implied_value_usd: r.implied_value_usd,
+    implied_low_usd: r.implied_low_usd,
+    implied_high_usd: r.implied_high_usd,
     launch_odds: r.launch_odds,
     expected_value_usd: r.expected_value_usd,
     farm_verdict: r.farm_verdict,

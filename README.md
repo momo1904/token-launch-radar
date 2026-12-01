@@ -17,7 +17,7 @@ Node 22.18 or later, standard library only, no network. The program reads the se
 ## Method
 
 - **Implied value**: ordinary-least-squares fit of log(market cap) on log(TVL) over the snapshot's live-token protocols; every pre-token protocol is priced by the same function. No hand-set multiples, no special-cased names.
-- **Launch odds**: share of protocols that already trade, by age bucket and category, shrunk toward the bucket rate. Expected value = implied × odds.
+- **Launch odds**: share of protocols that already trade, by age bucket × category × TVL size tier, shrunk toward the bucket rate. Expected value = implied × odds. Each implied value carries an uncertainty band from the leave-one-out residual quartiles, and the dashboard draws the fitted curve against all 128 comparables.
 - **Validation**: leave-one-out and walk-forward (older half fits, newer half tests) against a flat median-multiple baseline, plus Brier scores for the odds table — all computed from the same snapshot and shown on the dashboard.
 - **Board**: every watchlist slug plus every rankable pre-token protocol (not an exchange, not a versioned pool, not a wrapped/staked/bridged product), ranked by implied value.
 - **Farm plans**: six costed steps per protocol (capital by TVL tier, gas by chain, hold weeks by age) with a farm / thin / skip verdict.
