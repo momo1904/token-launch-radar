@@ -33,7 +33,7 @@
     <div>
       <h3>Validation (held-out, from this snapshot)</h3>
       <table class="mini" id="validation-table"></table>
-      <p class="note">Leave-one-out refits the curve without each comparable in turn; walk-forward fits the older half by listing date and tests the newer half. The flat baseline is a single median mcap/TVL multiple. Brier scores the odds table against the flat base rate on the dated cohort.</p>
+      <p class="note">Leave-one-out refits the curve without each comparable in turn; walk-forward fits the older half by listing date and tests the newer half. The flat baseline is a single median mcap/TVL multiple. Brier scores the odds table against the flat base rate on the dated cohort — reported both in-sample and out-of-sample (table fitted on the older half, scored on the newer half), because the in-sample figure alone would flatter the model. Walk-forward error runs below leave-one-out because the newer half holds larger, more mature comparables where the curve tracks tighter, while leave-one-out also scores the oldest, smallest protocols. The slope is re-checked with TVL winsorized to the 5th–95th percentile so a few giant comparables cannot be carrying it.</p>
     </div>
   </div>
 </section>

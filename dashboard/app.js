@@ -47,8 +47,11 @@ $("validation-table").innerHTML = [
   ["Leave-one-out within 2× share", validation.loo_within_2x_share],
   ["Leave-one-out median |log error| (flat median baseline)", validation.loo_flat_median_abs_log_error],
   ["Walk-forward median |log error| (old → new)", validation.walk_forward_median_abs_log_error],
-  ["Odds Brier score (cohort table)", validation.odds_brier],
-  ["Odds Brier score (flat base rate)", validation.odds_brier_base_rate],
+  ["Odds Brier score (cohort table, in-sample)", validation.odds_brier],
+  ["Odds Brier score (flat base rate, in-sample)", validation.odds_brier_base_rate],
+  ["Odds Brier score (out-of-sample, temporal split)", validation.odds_brier_oos],
+  ["Odds Brier score (flat base rate, out-of-sample)", validation.odds_brier_oos_base_rate],
+  ["Slope under 5/95 TVL winsorization", validation.slope_winsorized_5_95],
   ["Odds cohort size / global token rate", (model.odds_cohort ?? "—") + " / " + pct(model.odds_global_rate)],
   ["Uncertainty band (× implied, LOO quartiles)", "×" + (validation.band_low_mult ?? "—") + " … ×" + (validation.band_high_mult ?? "—")],
 ].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v ?? "—")}</td></tr>`).join("");
